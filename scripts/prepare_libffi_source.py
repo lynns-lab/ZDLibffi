@@ -155,7 +155,65 @@ def patch_apple_abi(output_dir: Path):
   if (ty->type == FFI_TYPE_VECTOR && size < 8)
     return allocate_to_stack (state, stack, 4, 4);
   alignment = FFI_ALIGN (alignment, sizeof (void *));""")
-    replace(output_dir / "src/common/closures.c",
+    replace(output_dir / "src/x86/ffi64_x86_64.c",
+            "if (ty->size == 8 && ty->elements[0]->type != FFI_TYPE_DOUBLE)",
+            "if (ty->size == 8 && ty->elements && ty->elements[0]\n"
+            "          && ty->elements[0]->type != FFI_TYPE_DOUBLE)")
+
+    closures = output_dir / "src/common/closures.c"
+    # dlmunmap retains dual mappings. Keep their private records for the same lifetime.
+    content = closures.read_text(encoding="utf-8")
+    start = content.index("static void\ndlmmap_fork_reset (void)")
+    end = content.index("  open_temp_exec_file_opts_idx = 0;", start)
+    replace(closures, content[start:end], """/* Reserve the record before publishing a mapping. At fork time allocation
+   failure cannot be returned to the caller, and the parent's segment list
+   is not safe to walk in the child. dlmunmap keeps these mappings alive.  */
+static int
+dlmmap_fork_reserve (void)
+{
+  size_t size;
+  void *map;
+
+  if (dlmmap_fork_nsegments < dlmmap_fork_map_size / sizeof (*dlmmap_fork_segments))
+    return 0;
+
+  size = dlmmap_fork_map_size ? 2 * dlmmap_fork_map_size : malloc_getpagesize;
+  map = mmap (NULL, size, PROT_READ | PROT_WRITE,
+              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (map == MAP_FAILED)
+    return -1;
+  if (dlmmap_fork_segments != NULL)
+    {
+      memcpy (map, dlmmap_fork_segments,
+              dlmmap_fork_nsegments * sizeof (*dlmmap_fork_segments));
+      munmap (dlmmap_fork_segments, dlmmap_fork_map_size);
+    }
+  dlmmap_fork_segments = map;
+  dlmmap_fork_map_size = size;
+  return 0;
+}
+
+static void
+dlmmap_fork_prepare (void)
+{
+  (void) PREACTION (gm);
+  pthread_mutex_lock (&open_temp_exec_file_mutex);
+
+  if (dlmmap_fork_nsegments == 0)
+    return;
+
+""")
+    content = closures.read_text(encoding="utf-8")
+    if content.count("  dlmmap_fork_reset ();") != 2:
+        raise ValueError("Review the regenerated fork handlers before updating Source/")
+    closures.write_text(content.replace("  dlmmap_fork_reset ();", "  dlmmap_fork_fd = -1;"),
+                        encoding="utf-8")
+    replace(closures, "  if (allocate_space (execfd, offset, length))",
+            "  if (dlmmap_fork_reserve () != 0 || allocate_space (execfd, offset, length))")
+    replace(closures, "  execsize += length;", """  dlmmap_fork_segments[dlmmap_fork_nsegments++] =
+    (struct dlmmap_fork_segment) { start, length, (char *)ptr - (char *)start };
+  execsize += length;""")
+    replace(closures,
             "if (execfd != -1)\n    close (execfd);\n  execfd = dlmmap_fork_fd;",
             "if (execfd != -1 && execfd_is_ours ())\n    close (execfd);\n  execfd = dlmmap_fork_fd;")
 

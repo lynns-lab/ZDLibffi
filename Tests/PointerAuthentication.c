@@ -104,6 +104,15 @@ const char *ZDLibffiPointerAuthenticationTests(void) {
     result = 0;
     ffi_call(&actual, FFI_FN(trailing), &result, stack_args);
     if (result != 42) return "integer after spilled vector";
+#elif defined(__x86_64__)
+    ffi_cif vector;
+    ffi_type empty = { 8, 8, FFI_TYPE_VECTOR, NULL };
+    if (ffi_prep_cif(&vector, FFI_DEFAULT_ABI, 0, &empty, NULL) != FFI_BAD_TYPEDEF)
+        return "missing vector elements";
+    ffi_type *no_lanes[] = { NULL };
+    empty.elements = no_lanes;
+    if (ffi_prep_cif(&vector, FFI_DEFAULT_ABI, 0, &empty, NULL) != FFI_BAD_TYPEDEF)
+        return "empty vector elements";
 #endif
 
     void *code = NULL;

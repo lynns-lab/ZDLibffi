@@ -954,53 +954,42 @@ dlmmap_fork_copy_segments (int fd)
   return 0;
 }
 
-static void
-dlmmap_fork_reset (void)
+/* Reserve the record before publishing a mapping. At fork time allocation
+   failure cannot be returned to the caller, and the parent's segment list
+   is not safe to walk in the child. dlmunmap keeps these mappings alive.  */
+static int
+dlmmap_fork_reserve (void)
 {
+  size_t size;
+  void *map;
+
+  if (dlmmap_fork_nsegments < dlmmap_fork_map_size / sizeof (*dlmmap_fork_segments))
+    return 0;
+
+  size = dlmmap_fork_map_size ? 2 * dlmmap_fork_map_size : malloc_getpagesize;
+  map = mmap (NULL, size, PROT_READ | PROT_WRITE,
+              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (map == MAP_FAILED)
+    return -1;
   if (dlmmap_fork_segments != NULL)
-    munmap (dlmmap_fork_segments, dlmmap_fork_map_size);
-  dlmmap_fork_segments = NULL;
-  dlmmap_fork_nsegments = 0;
-  dlmmap_fork_map_size = 0;
-  dlmmap_fork_fd = -1;
+    {
+      memcpy (map, dlmmap_fork_segments,
+              dlmmap_fork_nsegments * sizeof (*dlmmap_fork_segments));
+      munmap (dlmmap_fork_segments, dlmmap_fork_map_size);
+    }
+  dlmmap_fork_segments = map;
+  dlmmap_fork_map_size = size;
+  return 0;
 }
 
 static void
 dlmmap_fork_prepare (void)
 {
-  msegmentptr seg;
-  size_t i, n = 0;
-  void *map;
-
   (void) PREACTION (gm);
   pthread_mutex_lock (&open_temp_exec_file_mutex);
 
-  for (seg = &gm->seg; seg != NULL; seg = seg->next)
-    if (seg->exec_offset != 0)
-      n++;
-
-  if (n == 0)
+  if (dlmmap_fork_nsegments == 0)
     return;
-
-  /* Not malloc: the child releases this after fork, when it may only use
-     async-signal-safe functions.  */
-  map = mmap (NULL, n * sizeof (*dlmmap_fork_segments),
-	      PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (map == MAP_FAILED)
-    return;
-  dlmmap_fork_segments = map;
-  dlmmap_fork_map_size = n * sizeof (*dlmmap_fork_segments);
-
-  i = 0;
-  for (seg = &gm->seg; seg != NULL; seg = seg->next)
-    if (seg->exec_offset != 0)
-      {
-	dlmmap_fork_segments[i].base = seg->base;
-	dlmmap_fork_segments[i].size = seg->size;
-	dlmmap_fork_segments[i].exec_offset = seg->exec_offset;
-	i++;
-      }
-  dlmmap_fork_nsegments = n;
 
   open_temp_exec_file_opts_idx = 0;
   while ((dlmmap_fork_fd = open_temp_exec_file ()) != -1
@@ -1016,7 +1005,7 @@ dlmmap_fork_parent (void)
 {
   if (dlmmap_fork_fd != -1)
     close (dlmmap_fork_fd);
-  dlmmap_fork_reset ();
+  dlmmap_fork_fd = -1;
 
   pthread_mutex_unlock (&open_temp_exec_file_mutex);
   POSTACTION (gm);
@@ -1067,7 +1056,7 @@ dlmmap_fork_child (void)
       execsize = 0;
     }
 
-  dlmmap_fork_reset ();
+  dlmmap_fork_fd = -1;
 
   pthread_mutex_unlock (&open_temp_exec_file_mutex);
   POSTACTION (gm);
@@ -1126,7 +1115,7 @@ dlmmap_locked (void *start, size_t length, int prot, int flags, off_t offset)
 
   offset = execsize;
 
-  if (allocate_space (execfd, offset, length))
+  if (dlmmap_fork_reserve () != 0 || allocate_space (execfd, offset, length))
     return MFAIL;
 
   flags &= ~(MAP_PRIVATE | MAP_ANONYMOUS);
@@ -1172,6 +1161,8 @@ dlmmap_locked (void *start, size_t length, int prot, int flags, off_t offset)
 
   mmap_exec_offset ((char *)start, length) = (char*)ptr - (char*)start;
 
+  dlmmap_fork_segments[dlmmap_fork_nsegments++] =
+    (struct dlmmap_fork_segment) { start, length, (char *)ptr - (char *)start };
   execsize += length;
 
   return start;

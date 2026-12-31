@@ -485,7 +485,8 @@ type_unsupported (ffi_type *ty, unsigned *visits_left)
     {
       if (ty->size == 16)
 	return 0;
-      if (ty->size == 8 && ty->elements[0]->type != FFI_TYPE_DOUBLE)
+      if (ty->size == 8 && ty->elements && ty->elements[0]
+          && ty->elements[0]->type != FFI_TYPE_DOUBLE)
 	return 0;
       return 1;
     }
