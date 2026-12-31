@@ -187,6 +187,77 @@ def patch_apple_abi(output_dir: Path):
 #define USE_RECURSIVE_LOCKS 1""")
     replace(closures, "open_temp_exec_file_mutex = PTHREAD_MUTEX_INITIALIZER;",
             "open_temp_exec_file_mutex = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;")
+    replace(closures, "execfd_is_ours (void)\n{", "same_file (int fd, dev_t device, ino_t inode)\n{")
+    replace(closures, """return (fstat (execfd, &st) == 0
+\t  && st.st_dev == execfd_dev
+\t  && st.st_ino == execfd_ino);""", """return fstat (fd, &st) == 0 && st.st_dev == device && st.st_ino == inode;
+}
+
+static int
+execfd_is_ours (void)
+{
+  return same_file (execfd, execfd_dev, execfd_ino);""")
+    replace(closures, "static int dlmmap_fork_fd = -1;", """static int dlmmap_fork_fd = -1;
+static struct stat dlmmap_fork_file;
+
+/* Another prepare handler may close or reuse the temporary descriptor.  */
+static int
+dlmmap_fork_has_file (void)
+{
+  return dlmmap_fork_fd != -1
+         && same_file (dlmmap_fork_fd, dlmmap_fork_file.st_dev,
+                      dlmmap_fork_file.st_ino);
+}""")
+    replace(closures, "  if (dlmmap_fork_fd != -1)\n    close (dlmmap_fork_fd);",
+            "  if (dlmmap_fork_has_file ())\n    close (dlmmap_fork_fd);")
+    replace(closures, """The copy is made before the fork
+   with the allocator locked, because the parent may change the shared
+   pages as soon as fork () returns, and because creating the file is not
+   async-signal-safe.  */""", """Darwin copies the views at fork, after all
+   prepare handlers have run. Create the file before the fork, then fill
+   it in the child from its own copy of the final allocator state.  */
+#include <mach/vm_inherit.h>
+
+static void *
+dlmmap_view (void *start, size_t length, int prot, int flags, int fd, off_t offset)
+{
+  void *view = mmap (start, length, prot, flags, fd, offset);
+  if (view != MAP_FAILED && minherit (view, length, VM_INHERIT_COPY) != 0)
+    {
+      munmap (view, length);
+      return MAP_FAILED;
+    }
+  return view;
+}""")
+    replace(closures, """/* Write every recorded segment to FD, and check that FD can be mapped
+   for execution.  */""", "/* Write the child's inherited segments to its new file.  */")
+    replace(closures, "  size_t i;\n  void *probe;", "  size_t i;")
+    replace(closures, "  probe = mmap (NULL, malloc_getpagesize,", """  return 0;
+}
+
+static int
+dlmmap_fork_probe (int fd)
+{
+  void *probe;
+  if (fstat (fd, &dlmmap_fork_file) != 0 || allocate_space (fd, 0, malloc_getpagesize))
+    return -1;
+  probe = mmap (NULL, malloc_getpagesize,""")
+    replace(closures, "&& dlmmap_fork_copy_segments (dlmmap_fork_fd) != 0)",
+            "&& dlmmap_fork_probe (dlmmap_fork_fd) != 0)")
+    replace(closures, "  /* The copy has the same contents,", """  if (!dlmmap_fork_has_file ())
+    dlmmap_fork_fd = -1;
+  else if (dlmmap_fork_copy_segments (dlmmap_fork_fd) != 0)
+    {
+      close (dlmmap_fork_fd);
+      dlmmap_fork_fd = -1;
+    }
+
+  /* The copy has the same contents,""")
+    for expression in ("mmap (s->base + s->exec_offset, s->size, PROT_READ | PROT_EXEC,",
+                       "mmap (s->base, s->size, PROT_READ | PROT_WRITE,",
+                       "mmap (NULL, length, (prot & ~PROT_WRITE) | PROT_EXEC,",
+                       "mmap (start, length, prot, flags, execfd, offset);"):
+        replace(closures, expression, expression.replace("mmap (", "dlmmap_view ("))
     # dlmunmap retains dual mappings. Keep their private records for the same lifetime.
     content = closures.read_text(encoding="utf-8")
     start = content.index("static void\ndlmmap_fork_reset (void)")

@@ -1,5 +1,11 @@
 #include <ffi.h>
 #include <stdint.h>
+#include <TargetConditionals.h>
+#if defined(__x86_64__) && TARGET_OS_OSX && !defined(ZD_TEST_NO_MAIN)
+#include <pthread.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include <stdio.h>
 
 static int32_t sum(int32_t a, int32_t b) { return a + b; }
@@ -144,7 +150,44 @@ const char *ZDLibffiPointerAuthenticationTests(void) {
 }
 
 #ifndef ZD_TEST_NO_MAIN
+#if defined(__x86_64__) && TARGET_OS_OSX
+static ffi_closure *fork_closure;
+static void *fork_code;
+static int32_t updated_context = 10;
+
+static void update_context(void) {
+    if (ffi_prep_closure_loc(fork_closure, fork_closure->cif, closure_sum, &updated_context,
+                             fork_code) != FFI_OK)
+        _exit(1);
+}
+
+static int check_fork(void) {
+    // Registered first, this handler runs after libffi's prepare handler.
+    if (pthread_atfork(update_context, NULL, NULL)) return 1;
+    ffi_type *integers[] = { &ffi_type_sint32, &ffi_type_sint32 };
+    ffi_cif cif;
+    if (ffi_prep_cif(&cif, FFI_DEFAULT_ABI, 2, &ffi_type_sint32, integers) != FFI_OK) return 1;
+    fork_closure = ffi_closure_alloc(sizeof(ffi_closure), &fork_code);
+    if (!fork_closure) return 1;
+    int32_t original = 5;
+    int failed = 1;
+    if (ffi_prep_closure_loc(fork_closure, &cif, closure_sum, &original, fork_code) == FFI_OK) {
+        int32_t (*callback)(int32_t, int32_t) = (int32_t (*)(int32_t, int32_t))fork_code;
+        pid_t child = fork();
+        if (child == 0) _exit(callback(20, 12) != 42);
+        int status;
+        failed = child < 0 || waitpid(child, &status, 0) != child ||
+                 !WIFEXITED(status) || WEXITSTATUS(status) != 0 || callback(20, 12) != 42;
+    }
+    ffi_closure_free(fork_closure);
+    return failed;
+}
+#endif
+
 int main(void) {
+#if defined(__x86_64__) && TARGET_OS_OSX
+    if (check_fork()) { fprintf(stderr, "closure update across fork\n"); return 1; }
+#endif
     const char *failure = ZDLibffiPointerAuthenticationTests();
     if (failure) { fprintf(stderr, "%s\n", failure); return 1; }
     puts("libffi scalar, aggregate, and closure calls passed");

@@ -640,13 +640,17 @@ execfd_remember (void)
    closefrom (3) when it becomes a daemon); the number then goes to the
    next file it opens, which libffi would extend and map as code.  */
 static int
-execfd_is_ours (void)
+same_file (int fd, dev_t device, ino_t inode)
 {
   struct stat st;
 
-  return (fstat (execfd, &st) == 0
-	  && st.st_dev == execfd_dev
-	  && st.st_ino == execfd_ino);
+  return fstat (fd, &st) == 0 && st.st_dev == device && st.st_ino == inode;
+}
+
+static int
+execfd_is_ours (void)
+{
+  return same_file (execfd, execfd_dev, execfd_ino);
 }
 
 #ifdef HAVE_MEMFD_CREATE
@@ -900,10 +904,22 @@ allocate_space (int fd, off_t offset, off_t len)
    its own copy of the allocator state.  A less privileged child could
    rewrite the parent's closures.  The handlers below give the child a
    private copy of every dual-mapped segment, at the same addresses, and
-   take the parent's file away from it.  The copy is made before the fork
-   with the allocator locked, because the parent may change the shared
-   pages as soon as fork () returns, and because creating the file is not
-   async-signal-safe.  */
+   take the parent's file away from it.  Darwin copies the views at fork, after all
+   prepare handlers have run. Create the file before the fork, then fill
+   it in the child from its own copy of the final allocator state.  */
+#include <mach/vm_inherit.h>
+
+static void *
+dlmmap_view (void *start, size_t length, int prot, int flags, int fd, off_t offset)
+{
+  void *view = mmap (start, length, prot, flags, fd, offset);
+  if (view != MAP_FAILED && minherit (view, length, VM_INHERIT_COPY) != 0)
+    {
+      munmap (view, length);
+      return MAP_FAILED;
+    }
+  return view;
+}
 
 static int dlmmap_fork_handlers_registered = 0;
 
@@ -923,14 +939,22 @@ static size_t dlmmap_fork_map_size = 0;
 
 /* A file holding the contents of dlmmap_fork_segments, in that order.  */
 static int dlmmap_fork_fd = -1;
+static struct stat dlmmap_fork_file;
 
-/* Write every recorded segment to FD, and check that FD can be mapped
-   for execution.  */
+/* Another prepare handler may close or reuse the temporary descriptor.  */
+static int
+dlmmap_fork_has_file (void)
+{
+  return dlmmap_fork_fd != -1
+         && same_file (dlmmap_fork_fd, dlmmap_fork_file.st_dev,
+                      dlmmap_fork_file.st_ino);
+}
+
+/* Write the child's inherited segments to its new file.  */
 static int
 dlmmap_fork_copy_segments (int fd)
 {
   size_t i;
-  void *probe;
 
   for (i = 0; i < dlmmap_fork_nsegments; i++)
     {
@@ -949,6 +973,15 @@ dlmmap_fork_copy_segments (int fd)
 	}
     }
 
+  return 0;
+}
+
+static int
+dlmmap_fork_probe (int fd)
+{
+  void *probe;
+  if (fstat (fd, &dlmmap_fork_file) != 0 || allocate_space (fd, 0, malloc_getpagesize))
+    return -1;
   probe = mmap (NULL, malloc_getpagesize, PROT_READ | PROT_EXEC, MAP_SHARED,
 		fd, 0);
   if (probe == MAP_FAILED)
@@ -997,7 +1030,7 @@ dlmmap_fork_prepare (void)
 
   open_temp_exec_file_opts_idx = 0;
   while ((dlmmap_fork_fd = open_temp_exec_file ()) != -1
-	 && dlmmap_fork_copy_segments (dlmmap_fork_fd) != 0)
+	 && dlmmap_fork_probe (dlmmap_fork_fd) != 0)
     close (dlmmap_fork_fd);
   if (open_temp_exec_file_opts_idx < OPEN_TEMP_EXEC_FILE_OPTS_COUNT
       && open_temp_exec_file_opts[open_temp_exec_file_opts_idx].repeat)
@@ -1007,7 +1040,7 @@ dlmmap_fork_prepare (void)
 static void
 dlmmap_fork_parent (void)
 {
-  if (dlmmap_fork_fd != -1)
+  if (dlmmap_fork_has_file ())
     close (dlmmap_fork_fd);
   dlmmap_fork_fd = -1;
 
@@ -1021,6 +1054,14 @@ dlmmap_fork_child (void)
   size_t i;
   off_t offset = 0;
 
+  if (!dlmmap_fork_has_file ())
+    dlmmap_fork_fd = -1;
+  else if (dlmmap_fork_copy_segments (dlmmap_fork_fd) != 0)
+    {
+      close (dlmmap_fork_fd);
+      dlmmap_fork_fd = -1;
+    }
+
   /* The copy has the same contents, so the segment records and chunks in
      the remapped pages still match the allocator state inherited from
      the parent.  If no copy could be made, or a view cannot be replaced,
@@ -1033,9 +1074,9 @@ dlmmap_fork_child (void)
       struct dlmmap_fork_segment *s = &dlmmap_fork_segments[i];
 
       if (dlmmap_fork_fd == -1
-	  || mmap (s->base + s->exec_offset, s->size, PROT_READ | PROT_EXEC,
+	  || dlmmap_view (s->base + s->exec_offset, s->size, PROT_READ | PROT_EXEC,
 		   MAP_SHARED | MAP_FIXED, dlmmap_fork_fd, offset) == MAP_FAILED
-	  || mmap (s->base, s->size, PROT_READ | PROT_WRITE,
+	  || dlmmap_view (s->base, s->size, PROT_READ | PROT_WRITE,
 		   MAP_SHARED | MAP_FIXED, dlmmap_fork_fd, offset) == MAP_FAILED)
 	{
 	  (void) mmap (s->base + s->exec_offset, s->size, PROT_NONE,
@@ -1127,7 +1168,7 @@ dlmmap_locked (void *start, size_t length, int prot, int flags, off_t offset)
   flags &= ~(MAP_PRIVATE | MAP_ANONYMOUS);
   flags |= MAP_SHARED;
 
-  ptr = mmap (NULL, length, (prot & ~PROT_WRITE) | PROT_EXEC,
+  ptr = dlmmap_view (NULL, length, (prot & ~PROT_WRITE) | PROT_EXEC,
 	      flags, execfd, offset);
   if (ptr == MFAIL)
     {
@@ -1151,7 +1192,7 @@ dlmmap_locked (void *start, size_t length, int prot, int flags, off_t offset)
 	   && open_temp_exec_file_opts[open_temp_exec_file_opts_idx].repeat)
     open_temp_exec_file_opts_next ();
 
-  start = mmap (start, length, prot, flags, execfd, offset);
+  start = dlmmap_view (start, length, prot, flags, execfd, offset);
 
   if (start == MFAIL)
     {
