@@ -138,14 +138,6 @@ def patch_arm64_32(output_dir: Path):
     replace(output_dir / "src/aarch64/sysv_arm64_32.S",
             "    ldp x17, x16, [x16]", "    ldp PTR_REG(17), PTR_REG(16), [x16]")
     source = output_dir / "src/aarch64/ffi_arm64_32.c"
-    replace(source, """  /* Round up the NSAA to the larger of 8 or the natural
-     alignment of the argument's type.  */
-#if defined (__APPLE__)
-  if (state->allocating_variadic && alignment < 8)
-    alignment = 8;""", """#if defined (__APPLE__)
-  /* Darwin variadic slots have at least pointer alignment.  */
-  if (state->allocating_variadic && alignment < sizeof (void *))
-    alignment = sizeof (void *);""")
     # An indirect aggregate spills a pointer with its own alignment.
     replace(source, "void *d = allocate_to_stack (&state, stack, ty->alignment, s);",
             "size_t align = t == FFI_TYPE_POINTER ? sizeof (void *) : ty->alignment;\n"

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       libffi_version:
-        description: 'libffi version to upgrade to (e.g. 3.8.0)'
+        description: 'libffi version to upgrade to (e.g. 3.8.3)'
         required: true
         type: string
 
@@ -16,7 +16,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           persist-credentials: false
@@ -57,7 +57,7 @@ jobs:
         run: swift build
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "feat: upgrade libffi to ${{ inputs.libffi_version }}"
