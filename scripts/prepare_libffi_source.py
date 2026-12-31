@@ -143,6 +143,18 @@ def patch_apple_abi(output_dir: Path):
 
 """ + old)
 
+        replace(source, "  if (size < 4 || size > 64)",
+                "  if (size < 4 || size > 64 || (ty->type == FFI_TYPE_VECTOR && size < 8))")
+        replace(source, "      flags = is_vfp_type (rtype);",
+                """      /* A four-byte vector argument uses a W register, but its
+         result uses an S register.  */
+      flags = (rtype->type == FFI_TYPE_VECTOR && rtype->size == 4)
+        ? AARCH64_RET_S1 : is_vfp_type (rtype);""")
+        replace(source, "  alignment = FFI_ALIGN (alignment, sizeof (void *));",
+                """  /* Darwin passes a standalone narrow vector like a 32-bit integer.  */
+  if (ty->type == FFI_TYPE_VECTOR && size < 8)
+    return allocate_to_stack (state, stack, 4, 4);
+  alignment = FFI_ALIGN (alignment, sizeof (void *));""")
     replace(output_dir / "src/common/closures.c",
             "if (execfd != -1)\n    close (execfd);\n  execfd = dlmmap_fork_fd;",
             "if (execfd != -1 && execfd_is_ours ())\n    close (execfd);\n  execfd = dlmmap_fork_fd;")

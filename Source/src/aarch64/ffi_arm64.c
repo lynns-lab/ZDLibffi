@@ -224,7 +224,7 @@ is_vfp_type (const ffi_type *ty)
 
   /* No HFA/HVA is smaller than 4 bytes or larger than 64 bytes (4 Q regs).  */
   size = ty->size;
-  if (size < 4 || size > 64)
+  if (size < 4 || size > 64 || (ty->type == FFI_TYPE_VECTOR && size < 8))
     return 0;
 
   /* Flatten the aggregate; every leaf must share one fundamental type, and
@@ -328,6 +328,9 @@ allocate_composite_to_stack (struct arg_state *state, void *stack,
    self-consistent.  */
 #if defined (__APPLE__) \
     && (!defined (__GNUC__) || defined (__clang__))
+  /* Darwin passes a standalone narrow vector like a 32-bit integer.  */
+  if (ty->type == FFI_TYPE_VECTOR && size < 8)
+    return allocate_to_stack (state, stack, 4, 4);
   alignment = FFI_ALIGN (alignment, sizeof (void *));
   size = FFI_ALIGN (size, sizeof (void *));
 #endif
@@ -644,7 +647,10 @@ ffi_prep_cif_machdep (ffi_cif *cif)
     case FFI_TYPE_STRUCT:
     case FFI_TYPE_VECTOR:
     case FFI_TYPE_COMPLEX:
-      flags = is_vfp_type (rtype);
+      /* A four-byte vector argument uses a W register, but its
+         result uses an S register.  */
+      flags = (rtype->type == FFI_TYPE_VECTOR && rtype->size == 4)
+        ? AARCH64_RET_S1 : is_vfp_type (rtype);
       if (flags == 0)
 	{
 	  size_t s = rtype->size;

@@ -11,6 +11,19 @@ static Large transform(Large value, int32_t increment) {
     return value;
 }
 
+#if defined(__aarch64__)
+typedef uint8_t Byte2 __attribute__((vector_size(2)));
+typedef uint8_t Byte4 __attribute__((vector_size(4)));
+static int32_t count_bytes(Byte4 bytes) {
+    return bytes[0] + bytes[1] + bytes[2] + bytes[3];
+}
+
+static int32_t trailing(int a, int b, int c, int d, int e, int f, int g, int h,
+                        Byte2 pair, int value) {
+    return pair[0] + pair[1] + value;
+}
+#endif
+
 static void closure_sum(ffi_cif *cif, void *result, void **arguments, void *context) {
     (void)cif;
     *(ffi_sarg *)result = sum(*(int32_t *)arguments[0], *(int32_t *)arguments[1]) + *(int32_t *)context;
@@ -66,6 +79,31 @@ const char *ZDLibffiPointerAuthenticationTests(void) {
         ffi_prep_cif(&control, FFI_DEFAULT_ABI, 0, &ffi_type_uint64, NULL) != FFI_OK ||
         actual.flags != control.flags)
         return "four-byte vector aggregate return";
+
+    Byte4 four = { 9, 10, 11, 12 };
+    void *vector_args[] = { &four };
+    if (ffi_prep_cif(&actual, FFI_DEFAULT_ABI, 1, &ffi_type_sint32, vectors) != FFI_OK)
+        return "four-byte vector cif";
+    result = 0;
+    ffi_call(&actual, FFI_FN(count_bytes), &result, vector_args);
+    if (result != 42) return "four-byte vector argument";
+
+    ffi_type *lanes[] = { &ffi_type_uint8, &ffi_type_uint8, NULL };
+    ffi_type byte2 = { .type = FFI_TYPE_VECTOR, .elements = lanes };
+    ffi_type *spilled[10];
+    void *stack_args[10];
+    for (int i = 0; i < 10; ++i) {
+        spilled[i] = &ffi_type_sint32;
+        stack_args[i] = &a;
+    }
+    Byte2 small = { 10, 12 };
+    spilled[8] = &byte2;
+    stack_args[8] = &small;
+    if (ffi_prep_cif(&actual, FFI_DEFAULT_ABI, 10, &ffi_type_sint32, spilled) != FFI_OK)
+        return "vector argument cif";
+    result = 0;
+    ffi_call(&actual, FFI_FN(trailing), &result, stack_args);
+    if (result != 42) return "integer after spilled vector";
 #endif
 
     void *code = NULL;
