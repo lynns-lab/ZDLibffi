@@ -862,8 +862,7 @@ ffi_call_int (ffi_cif *cif, void (*fn)(void), void *orig_rvalue,
 	      context->x[state.ngrn++] = ext;
 	    else
 	      {
-		size_t align = t == FFI_TYPE_POINTER ? sizeof (void *) : ty->alignment;
-		void *d = allocate_to_stack (&state, stack, align, s);
+		void *d = allocate_to_stack (&state, stack, ty->alignment, s);
 		state.ngrn = N_X_ARG_REG;
 		/* Note that the default abi extends each argument
 		   to a full 64-bit slot, while the iOS abi allocates

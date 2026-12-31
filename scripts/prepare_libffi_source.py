@@ -165,10 +165,6 @@ def patch_apple_abi(output_dir: Path):
     replace(output_dir / "src/aarch64/sysv_arm64_32.S",
             "    ldp x17, x16, [x16]", "    ldp PTR_REG(17), PTR_REG(16), [x16]")
     source = output_dir / "src/aarch64/ffi_arm64_32.c"
-    # An indirect aggregate spills a pointer with its own alignment.
-    replace(source, "void *d = allocate_to_stack (&state, stack, ty->alignment, s);",
-            "size_t align = t == FFI_TYPE_POINTER ? sizeof (void *) : ty->alignment;\n"
-            "\t\tvoid *d = allocate_to_stack (&state, stack, align, s);")
     replace(source, "UINT64 avalue_tmp;", "uintptr_t avalue_tmp;")
     replace(source, "sizeof (UINT64));\n             avalue[i] = (void *)(UINT32)avalue_tmp;",
             "sizeof (avalue_tmp));\n             avalue[i] = (void *)avalue_tmp;")
