@@ -44,14 +44,10 @@ jobs:
         env:
           LIBFFI_VERSION: ${{ inputs.libffi_version }}
         run: |
-          POD_VERSION="0.${LIBFFI_VERSION//./}.0"
           # Fix release tag URL
           sed -i '' "s|releases/tag/v[0-9]*\.[0-9]*\.[0-9]*|releases/tag/v${LIBFFI_VERSION}|g" README.md
-          # Fix SPM version
-          sed -i '' "s|from: \"0\.[0-9]*\.0\"|from: \"${POD_VERSION}\"|g" README.md
           # Fix upgrade example command
           sed -i '' "s|--libffi-version [0-9]*\.[0-9]*\.[0-9]*|--libffi-version ${LIBFFI_VERSION}|g" README.md
-          sed -i '' "s|--pod-version 0\.[0-9]*\.0|--pod-version ${POD_VERSION}|g" README.md
           # Fix version example in options table
           sed -i '' "s|(e.g. \`[0-9]*\.[0-9]*\.[0-9]*\`)|(e.g. \`${LIBFFI_VERSION}\`)|g" README.md
 
