@@ -11,12 +11,14 @@ on:
 jobs:
   upgrade:
     name: Upgrade to libffi ${{ inputs.libffi_version }}
-    runs-on: macos-latest
+    runs-on: >-
+      ${{ github.repository_id == '1388363849' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'xcode-27' }}
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
@@ -57,7 +59,7 @@ jobs:
         run: swift build
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "feat: upgrade libffi to ${{ inputs.libffi_version }}"
