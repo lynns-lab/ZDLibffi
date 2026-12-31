@@ -416,7 +416,11 @@ ffi_closure_free (void *ptr)
 
 #elif FFI_MMAP_EXEC_WRIT /* !FFI_EXEC_TRAMPOLINE_TABLE */
 
+/* Earlier pthread_atfork handlers can allocate or free closures on the
+   forking thread while our prepare handler holds both locks.  */
 #define USE_LOCKS 1
+#define USE_SPIN_LOCKS 0
+#define USE_RECURSIVE_LOCKS 1
 #define USE_DL_PREFIX 1
 /* dlmalloc's bit-index macros use __builtin_clz/__builtin_ctz directly on any
    GNU-compatible compiler, so USE_BUILTIN_FFS (and pulling in <strings.h> for
@@ -605,7 +609,7 @@ static int dlmunmap(void *, size_t);
 #if !(defined(_WIN32) || defined(__OS2__)) || defined (__CYGWIN__) || defined(__INTERIX)
 
 /* A mutex used to synchronize access to *exec* variables in this file.  */
-static pthread_mutex_t open_temp_exec_file_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t open_temp_exec_file_mutex = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 
 /* A file descriptor of a temporary file from which we'll map
    executable pages.  */

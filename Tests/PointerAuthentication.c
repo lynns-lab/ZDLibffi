@@ -42,6 +42,19 @@ const char *ZDLibffiPointerAuthenticationTests(void) {
     ffi_call(&scalar, FFI_FN(sum), &result, arguments);
     if (result != sum(a, b)) return "signed scalar call";
 
+    // A failed field layout must not leave its parent looking initialized.
+    ffi_type child = { .type = FFI_TYPE_STRUCT };
+    ffi_type *nested_fields[] = { &ffi_type_uint8, &child, NULL };
+    ffi_type nested = { .type = FFI_TYPE_STRUCT, .elements = nested_fields };
+    ffi_cif retry;
+    if (ffi_prep_cif(&retry, FFI_DEFAULT_ABI, 0, &nested, NULL) != FFI_BAD_TYPEDEF)
+        return "incomplete aggregate";
+    ffi_type *child_fields[] = { &ffi_type_double, NULL };
+    child.elements = child_fields;
+    if (ffi_prep_cif(&retry, FFI_DEFAULT_ABI, 0, &nested, NULL) != FFI_OK ||
+        nested.size != sizeof(struct { uint8_t byte; double value; }))
+        return "aggregate retry";
+
     ffi_type *fields[] = { &ffi_type_double, &ffi_type_sint64, &ffi_type_sint64,
                           &ffi_type_sint64, &ffi_type_sint64, NULL };
     ffi_type large = { .type = FFI_TYPE_STRUCT, .elements = fields };

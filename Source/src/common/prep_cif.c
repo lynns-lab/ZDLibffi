@@ -127,8 +127,8 @@ initialize_aggregate_1 (ffi_type *arg, size_t *offsets, unsigned int depth)
   if (arg->type == FFI_TYPE_VECTOR)
     return initialize_vector (arg);
 
-  arg->size = 0;
-  arg->alignment = 0;
+  size_t size = 0;
+  unsigned short alignment = 0;
 
   ptr = &(arg->elements[0]);
 
@@ -145,20 +145,20 @@ initialize_aggregate_1 (ffi_type *arg, size_t *offsets, unsigned int depth)
       /* Perform a sanity check on the argument type */
       FFI_ASSERT_VALID_TYPE(*ptr);
 
-      arg->size = FFI_ALIGN(arg->size, (*ptr)->alignment);
+      size = FFI_ALIGN(size, (*ptr)->alignment);
 
       /* Reject a type too large to exist rather than letting the sum
 	 wrap or handing the call code a size it cannot allocate.  */
       if (UNLIKELY((*ptr)->size > FFI_MAX_TYPE_SIZE
-		   || arg->size > FFI_MAX_TYPE_SIZE - (*ptr)->size))
+		   || size > FFI_MAX_TYPE_SIZE - (*ptr)->size))
 	return FFI_BAD_TYPEDEF;
 
       if (offsets)
-	*offsets++ = arg->size;
-      arg->size += (*ptr)->size;
+	*offsets++ = size;
+      size += (*ptr)->size;
 
-      arg->alignment = (arg->alignment > (*ptr)->alignment) ?
-	arg->alignment : (*ptr)->alignment;
+      alignment = (alignment > (*ptr)->alignment) ?
+	alignment : (*ptr)->alignment;
 
       ptr++;
     }
@@ -170,19 +170,21 @@ initialize_aggregate_1 (ffi_type *arg, size_t *offsets, unsigned int depth)
      struct A { long a; char b; }; struct B { struct A x; char y; };
      should find y at an offset of 2*sizeof(long) and result in a
      total size of 3*sizeof(long).  */
-  arg->size = FFI_ALIGN (arg->size, arg->alignment);
+  size = FFI_ALIGN (size, alignment);
 
   /* On some targets, the ABI defines that structures have an additional
      alignment beyond the "natural" one based on their elements.  */
 #ifdef FFI_AGGREGATE_ALIGNMENT
-  if (FFI_AGGREGATE_ALIGNMENT > arg->alignment)
-    arg->alignment = FFI_AGGREGATE_ALIGNMENT;
+  if (FFI_AGGREGATE_ALIGNMENT > alignment)
+    alignment = FFI_AGGREGATE_ALIGNMENT;
 #endif
 
-  if (arg->size == 0 || arg->size > FFI_MAX_TYPE_SIZE)
+  if (size == 0 || size > FFI_MAX_TYPE_SIZE)
     return FFI_BAD_TYPEDEF;
-  else
-    return FFI_OK;
+
+  arg->alignment = alignment;
+  arg->size = size;
+  return FFI_OK;
 }
 
 static ffi_status

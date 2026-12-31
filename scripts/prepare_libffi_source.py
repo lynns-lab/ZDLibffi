@@ -160,7 +160,33 @@ def patch_apple_abi(output_dir: Path):
             "if (ty->size == 8 && ty->elements && ty->elements[0]\n"
             "          && ty->elements[0]->type != FFI_TYPE_DOUBLE)")
 
+    # A nonzero size tells the next cif that every member was laid out.
+    prep = output_dir / "src/common/prep_cif.c"
+    content = prep.read_text(encoding="utf-8")
+    start = content.index("  arg->size = 0;", content.index("initialize_aggregate_1 ("))
+    end = content.index("\n}", start)
+    body = content[start:end]
+    replace(prep, body, body.replace("arg->size", "size").replace("arg->alignment", "alignment"))
+    replace(prep, "  size = 0;\n  alignment = 0;",
+            "  size_t size = 0;\n  unsigned short alignment = 0;")
+    replace(prep, """  if (size == 0 || size > FFI_MAX_TYPE_SIZE)
+    return FFI_BAD_TYPEDEF;
+  else
+    return FFI_OK;""", """  if (size == 0 || size > FFI_MAX_TYPE_SIZE)
+    return FFI_BAD_TYPEDEF;
+
+  arg->alignment = alignment;
+  arg->size = size;
+  return FFI_OK;""")
+
     closures = output_dir / "src/common/closures.c"
+    replace(closures, "#define USE_LOCKS 1", """/* Earlier pthread_atfork handlers can allocate or free closures on the
+   forking thread while our prepare handler holds both locks.  */
+#define USE_LOCKS 1
+#define USE_SPIN_LOCKS 0
+#define USE_RECURSIVE_LOCKS 1""")
+    replace(closures, "open_temp_exec_file_mutex = PTHREAD_MUTEX_INITIALIZER;",
+            "open_temp_exec_file_mutex = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;")
     # dlmunmap retains dual mappings. Keep their private records for the same lifetime.
     content = closures.read_text(encoding="utf-8")
     start = content.index("static void\ndlmmap_fork_reset (void)")
