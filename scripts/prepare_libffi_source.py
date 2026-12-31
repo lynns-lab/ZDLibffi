@@ -125,6 +125,36 @@ def patch_arm64_trampoline_branch(source_path: Path):
     source_path.write_text(content.replace(original, replacement, 1), encoding="utf-8")
 
 
+def patch_arm64_32(output_dir: Path):
+    def replace(path, old, new):
+        content = path.read_text(encoding="utf-8")
+        if content.count(old) != 1:
+            raise ValueError(f"Review the regenerated arm64_32 ABI in {path} before updating Source/")
+        path.write_text(content.replace(old, new), encoding="utf-8")
+
+    # The code entries are 16 bytes apart. Each C field is a four-byte pointer.
+    replace(output_dir / "include/ffitarget_arm64_32.h",
+            "#define FFI_TRAMPOLINE_CLOSURE_OFFSET 16", "#define FFI_TRAMPOLINE_CLOSURE_OFFSET 8")
+    replace(output_dir / "src/aarch64/sysv_arm64_32.S",
+            "    ldp x17, x16, [x16]", "    ldp PTR_REG(17), PTR_REG(16), [x16]")
+    source = output_dir / "src/aarch64/ffi_arm64_32.c"
+    replace(source, """  /* Round up the NSAA to the larger of 8 or the natural
+     alignment of the argument's type.  */
+#if defined (__APPLE__)
+  if (state->allocating_variadic && alignment < 8)
+    alignment = 8;""", """#if defined (__APPLE__)
+  /* Darwin variadic slots have at least pointer alignment.  */
+  if (state->allocating_variadic && alignment < sizeof (void *))
+    alignment = sizeof (void *);""")
+    # An indirect aggregate spills a pointer with its own alignment.
+    replace(source, "void *d = allocate_to_stack (&state, stack, ty->alignment, s);",
+            "size_t align = t == FFI_TYPE_POINTER ? sizeof (void *) : ty->alignment;\n"
+            "\t\tvoid *d = allocate_to_stack (&state, stack, align, s);")
+    replace(source, "UINT64 avalue_tmp;", "uintptr_t avalue_tmp;")
+    replace(source, "sizeof (UINT64));\n             avalue[i] = (void *)(UINT32)avalue_tmp;",
+            "sizeof (avalue_tmp));\n             avalue[i] = (void *)avalue_tmp;")
+
+
 def prepare_source_tree(libffi_dir: Path, output_dir: Path):
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -307,6 +337,7 @@ def main():
 
     prepare_source_tree(libffi_dir, output_dir)
     configure_and_generate_headers(libffi_dir, output_dir)
+    patch_arm64_32(output_dir)
 
 
 if __name__ == "__main__":

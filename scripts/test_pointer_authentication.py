@@ -15,6 +15,41 @@ def run(*arguments, **kwargs):
     return subprocess.check_output(arguments, text=True, **kwargs)
 
 
+def check_arm64_32(root, directory):
+    sdk = run("xcrun", "--sdk", "watchos", "--show-sdk-path").strip()
+    cc = ["xcrun", "--sdk", "watchos", "clang", "-target", "arm64_32-apple-watchos11.0",
+          "-isysroot", sdk, "-I", str(root / "Source/include")]
+    output = directory / "arm64_32.o"
+    run(*cc, "-c", str(root / "Source/src/aarch64/sysv_arm64_32.S"), "-o", str(output))
+    assembly = run("xcrun", "otool", "-tvV", str(output))
+    trampoline = assembly.split("_ffi_closure_trampoline_table_page:\n", 1)[1]
+    if not re.search(r"\bldp\s+w17, w16, \[x16\]", trampoline):
+        raise RuntimeError("arm64_32 trampoline must load two 32-bit pointers")
+    closure = assembly.split("_ffi_closure_SYSV:\n", 1)[1].split("\n_", 1)[0]
+    if not (re.search(r"\bldp\s+w0, w1, \[x17, #(?:0x)?8\]", closure) and
+            re.search(r"\bldr\s+w2, \[x17, #(?:0x10|16)\]", closure)):
+        raise RuntimeError("arm64_32 closure loads must match the C fields at 8, 12 and 16")
+    # Constant-fold the same stack allocator that ffi_call and the closure use.
+    ir = run(*cc, "-I", str(root / "Source/src/aarch64"), "-O2", "-S", "-emit-llvm",
+             "-x", "c", "-", "-o", "-", input="""
+#include "ffi_arm64_32.c"
+#include <stddef.h>
+_Static_assert(offsetof(ffi_closure, cif) == 8 && offsetof(ffi_closure, fun) == 12 &&
+               offsetof(ffi_closure, user_data) == 16, "arm64_32 closure layout");
+unsigned second_offset(void) {
+    char stack[16];
+    struct arg_state state;
+    arg_init(&state, sizeof(stack));
+    state.allocating_variadic = 1;
+    allocate_to_stack(&state, stack, _Alignof(int), sizeof(int));
+    return (char *)allocate_to_stack(&state, stack, _Alignof(void *), sizeof(void *)) - stack;
+}
+""")
+    if not re.search(r"@second_offset\(\)[^{]*\{\s*ret i32 4\b", ir):
+        raise RuntimeError("arm64_32 variadic pointer must follow a 4-byte int at offset 4")
+    print("arm64_32: closure and variadic stack layouts agree with watchOS")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--architectures", nargs="+", choices=["arm64", "arm64e", "arm64e.x1"],
@@ -24,6 +59,7 @@ def main():
     sdk = run("xcrun", "--sdk", "iphoneos", "--show-sdk-path").strip()
     with tempfile.TemporaryDirectory(prefix="zdlibffi-ptrauth-") as temporary:
         directory = Path(temporary)
+        check_arm64_32(root, directory)
         # A source upgrade configures arm64 once; consumers later choose their ABI.
         regenerated = directory / "fficonfig.h"
         regenerated.write_text("/* Define if your compiler supports pointer authentication. */\n/* #undef HAVE_ARM64E_PTRAUTH */\n")

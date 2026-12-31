@@ -394,11 +394,10 @@ allocate_to_stack (struct arg_state *state, void *stack,
 {
   size_t nsaa = state->nsaa;
 
-  /* Round up the NSAA to the larger of 8 or the natural
-     alignment of the argument's type.  */
 #if defined (__APPLE__)
-  if (state->allocating_variadic && alignment < 8)
-    alignment = 8;
+  /* Darwin variadic slots have at least pointer alignment.  */
+  if (state->allocating_variadic && alignment < sizeof (void *))
+    alignment = sizeof (void *);
 #else
   if (alignment < 8)
     alignment = 8;
@@ -886,7 +885,8 @@ ffi_call_int (ffi_cif *cif, void (*fn)(void), void *orig_rvalue,
 	      context->x[state.ngrn++] = ext;
 	    else
 	      {
-		void *d = allocate_to_stack (&state, stack, ty->alignment, s);
+		size_t align = t == FFI_TYPE_POINTER ? sizeof (void *) : ty->alignment;
+		void *d = allocate_to_stack (&state, stack, align, s);
 		state.ngrn = N_X_ARG_REG;
 		/* Note that the default abi extends each argument
 		   to a full 64-bit slot, while the iOS abi allocates
@@ -1249,12 +1249,12 @@ ffi_closure_SYSV_inner (ffi_cif *cif,
               /* Replace Composite type of size greater than 16 with a
                   pointer.  */
 #ifdef __ILP32__
-             UINT64 avalue_tmp;
+             uintptr_t avalue_tmp;
              memcpy (&avalue_tmp,
                   allocate_int_to_reg_or_stack (context, &state,
                                                stack, sizeof (void *)),
-                  sizeof (UINT64));
-             avalue[i] = (void *)(UINT32)avalue_tmp;
+                  sizeof (avalue_tmp));
+             avalue[i] = (void *)avalue_tmp;
 #else
               avalue[i] = *(void **)
               allocate_int_to_reg_or_stack (context, &state, stack,
