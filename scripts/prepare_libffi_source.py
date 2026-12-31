@@ -234,6 +234,17 @@ dlmmap_fork_prepare (void)
         raise ValueError("Review the regenerated fork handlers before updating Source/")
     closures.write_text(content.replace("  dlmmap_fork_reset ();", "  dlmmap_fork_fd = -1;"),
                         encoding="utf-8")
+    replace(closures, """  pthread_mutex_unlock (&open_temp_exec_file_mutex);
+  POSTACTION (gm);
+}
+
+/* Map in a chunk""", """  /* Darwin assigns the child a new thread ID. It cannot unlock the
+     recursive mutexes held by the parent, even on the forking thread.  */
+  open_temp_exec_file_mutex = (pthread_mutex_t) PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
+  gm->mutex = (pthread_mutex_t) PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
+}
+
+/* Map in a chunk""")
     replace(closures, "  if (allocate_space (execfd, offset, length))",
             "  if (dlmmap_fork_reserve () != 0 || allocate_space (execfd, offset, length))")
     replace(closures, "  execsize += length;", """  dlmmap_fork_segments[dlmmap_fork_nsegments++] =

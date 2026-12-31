@@ -1062,8 +1062,10 @@ dlmmap_fork_child (void)
 
   dlmmap_fork_fd = -1;
 
-  pthread_mutex_unlock (&open_temp_exec_file_mutex);
-  POSTACTION (gm);
+  /* Darwin assigns the child a new thread ID. It cannot unlock the
+     recursive mutexes held by the parent, even on the forking thread.  */
+  open_temp_exec_file_mutex = (pthread_mutex_t) PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
+  gm->mutex = (pthread_mutex_t) PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 }
 
 /* Map in a chunk of memory from the temporary exec file into separate
