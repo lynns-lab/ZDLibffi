@@ -244,6 +244,12 @@ is_vfp_type (const ffi_type *ty)
     /* Floating-point HFA: KIND is the common scalar type.  */
     candidate = kind;
 
+  /* Apple Clang excludes four-byte vectors from HVAs. Padding also
+     prevents an aggregate from occupying consecutive FP registers.  */
+  if ((kind == -4 && ty->type == FFI_TYPE_STRUCT)
+      || size != (size_t) count * (4u << (candidate - FFI_TYPE_FLOAT)))
+    return 0;
+
   return candidate * 4 + (4 - count);
 }
 

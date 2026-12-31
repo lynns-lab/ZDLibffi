@@ -45,6 +45,29 @@ const char *ZDLibffiPointerAuthenticationTests(void) {
     for (int i = 0; i < 4; ++i)
         if (output.words[i] != expected.words[i]) return "aggregate indirect result";
 
+#if defined(__aarch64__)
+    // Apple Clang returns a padded 32-byte float aggregate indirectly.
+    ffi_type *floats[] = { &ffi_type_float, NULL };
+    ffi_type padded = { 32, 32, FFI_TYPE_STRUCT, floats };
+    ffi_cif actual, control;
+    if (ffi_prep_cif(&actual, FFI_DEFAULT_ABI, 0, &padded, NULL) != FFI_OK ||
+        ffi_prep_cif(&control, FFI_DEFAULT_ABI, 0, &large, NULL) != FFI_OK ||
+        actual.flags != control.flags)
+        return "padded float aggregate return";
+
+    // Two four-byte vectors return together in x0.
+    ffi_type *bytes[] = { &ffi_type_uint8, &ffi_type_uint8, &ffi_type_uint8, &ffi_type_uint8, NULL };
+    ffi_type *shorts[] = { &ffi_type_sint16, &ffi_type_sint16, NULL };
+    ffi_type byte4 = { .type = FFI_TYPE_VECTOR, .elements = bytes };
+    ffi_type short2 = { .type = FFI_TYPE_VECTOR, .elements = shorts };
+    ffi_type *vectors[] = { &byte4, &short2, NULL };
+    ffi_type pair = { .type = FFI_TYPE_STRUCT, .elements = vectors };
+    if (ffi_prep_cif(&actual, FFI_DEFAULT_ABI, 0, &pair, NULL) != FFI_OK ||
+        ffi_prep_cif(&control, FFI_DEFAULT_ABI, 0, &ffi_type_uint64, NULL) != FFI_OK ||
+        actual.flags != control.flags)
+        return "four-byte vector aggregate return";
+#endif
+
     void *code = NULL;
     ffi_closure *closure = ffi_closure_alloc(sizeof(ffi_closure), &code);
     if (!closure) return "closure allocation";

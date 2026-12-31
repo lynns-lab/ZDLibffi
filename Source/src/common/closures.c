@@ -1056,7 +1056,7 @@ dlmmap_fork_child (void)
 
   /* Drop the parent's file: even unmapped, it would let the child write
      to pages the parent maps later.  */
-  if (execfd != -1)
+  if (execfd != -1 && execfd_is_ours ())
     close (execfd);
   execfd = dlmmap_fork_fd;
   execsize = execfd != -1 ? (size_t) offset : 0;

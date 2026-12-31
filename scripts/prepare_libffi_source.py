@@ -125,12 +125,27 @@ def patch_arm64_trampoline_branch(source_path: Path):
     source_path.write_text(content.replace(original, replacement, 1), encoding="utf-8")
 
 
-def patch_arm64_32(output_dir: Path):
+def patch_apple_abi(output_dir: Path):
     def replace(path, old, new):
         content = path.read_text(encoding="utf-8")
         if content.count(old) != 1:
-            raise ValueError(f"Review the regenerated arm64_32 ABI in {path} before updating Source/")
+            raise ValueError(f"Review the regenerated Apple ABI in {path} before updating Source/")
         path.write_text(content.replace(old, new), encoding="utf-8")
+
+    for arch in ("arm64", "arm64_32"):
+        source = output_dir / f"src/aarch64/ffi_{arch}.c"
+        old = "  return candidate * 4 + (4 - count);"
+        replace(source, old, """  /* Apple Clang excludes four-byte vectors from HVAs. Padding also
+     prevents an aggregate from occupying consecutive FP registers.  */
+  if ((kind == -4 && ty->type == FFI_TYPE_STRUCT)
+      || size != (size_t) count * (4u << (candidate - FFI_TYPE_FLOAT)))
+    return 0;
+
+""" + old)
+
+    replace(output_dir / "src/common/closures.c",
+            "if (execfd != -1)\n    close (execfd);\n  execfd = dlmmap_fork_fd;",
+            "if (execfd != -1 && execfd_is_ours ())\n    close (execfd);\n  execfd = dlmmap_fork_fd;")
 
     # The code entries are 16 bytes apart. Each C field is a four-byte pointer.
     replace(output_dir / "include/ffitarget_arm64_32.h",
@@ -329,7 +344,7 @@ def main():
 
     prepare_source_tree(libffi_dir, output_dir)
     configure_and_generate_headers(libffi_dir, output_dir)
-    patch_arm64_32(output_dir)
+    patch_apple_abi(output_dir)
 
 
 if __name__ == "__main__":
