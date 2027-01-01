@@ -155,10 +155,24 @@ def patch_apple_abi(output_dir: Path):
   if (ty->type == FFI_TYPE_VECTOR && size < 8)
     return allocate_to_stack (state, stack, 4, 4);
   alignment = FFI_ALIGN (alignment, sizeof (void *));""")
-    replace(output_dir / "src/x86/ffi64_x86_64.c",
+    x86 = output_dir / "src/x86/ffi64_x86_64.c"
+    replace(x86,
             "if (ty->size == 8 && ty->elements[0]->type != FFI_TYPE_DOUBLE)",
             "if (ty->size == 8 && ty->elements && ty->elements[0]\n"
             "          && ty->elements[0]->type != FFI_TYPE_DOUBLE)")
+    replace(x86, "type_unsupported (ffi_type *ty, unsigned *visits_left)",
+            "type_unsupported (ffi_type *ty, unsigned *visits_left, unsigned depth)")
+    replace(x86, """    for (p = ty->elements; *p != NULL; p++)
+      if (type_unsupported (*p, visits_left))
+\treturn 1;""", """    {
+      if (depth >= FFI_MAX_AGGREGATE_NESTING)
+\treturn 1;
+      for (p = ty->elements; *p != NULL; p++)
+\tif (type_unsupported (*p, visits_left, depth + 1))
+\t  return 1;
+    }""")
+    replace(x86, "return type_unsupported (ty, &visits_left);",
+            "return type_unsupported (ty, &visits_left, 0);")
 
     # A nonzero size tells the next cif that every member was laid out.
     prep = output_dir / "src/common/prep_cif.c"

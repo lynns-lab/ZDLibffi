@@ -132,6 +132,18 @@ const char *ZDLibffiPointerAuthenticationTests(void) {
     empty.elements = no_lanes;
     if (ffi_prep_cif(&vector, FFI_DEFAULT_ABI, 0, &empty, NULL) != FFI_BAD_TYPEDEF)
         return "empty vector elements";
+
+    // Wrap Large with its known layout to exercise classification without initialization.
+    enum { limit = 256 };
+    ffi_type levels[limit + 1] = { large };
+    ffi_type *members[limit][2] = {0};
+    for (int i = 0; i < limit; ++i) {
+        members[i][0] = &levels[i];
+        levels[i + 1] = (ffi_type){ large.size, large.alignment, FFI_TYPE_STRUCT, members[i] };
+    }
+    if (ffi_prep_cif(&vector, FFI_DEFAULT_ABI, 0, &levels[limit - 1], NULL) != FFI_OK ||
+        ffi_prep_cif(&vector, FFI_DEFAULT_ABI, 0, &levels[limit], NULL) != FFI_BAD_TYPEDEF)
+        return "preinitialized aggregate nesting";
 #endif
 
     void *code = NULL;

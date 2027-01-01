@@ -472,7 +472,7 @@ examine_argument (ffi_type *type, enum x86_64_reg_class classes[MAX_CLASSES],
 #define MAX_CLASSIFY_VISITS 65536
 
 static int
-type_unsupported (ffi_type *ty, unsigned *visits_left)
+type_unsupported (ffi_type *ty, unsigned *visits_left, unsigned depth)
 {
   ffi_type **p;
 
@@ -491,9 +491,13 @@ type_unsupported (ffi_type *ty, unsigned *visits_left)
       return 1;
     }
   if (ty->type == FFI_TYPE_STRUCT && ty->elements != NULL && ty->size <= 64)
-    for (p = ty->elements; *p != NULL; p++)
-      if (type_unsupported (*p, visits_left))
+    {
+      if (depth >= FFI_MAX_AGGREGATE_NESTING)
 	return 1;
+      for (p = ty->elements; *p != NULL; p++)
+	if (type_unsupported (*p, visits_left, depth + 1))
+	  return 1;
+    }
   return 0;
 }
 
@@ -502,7 +506,7 @@ vector_type_unsupported (ffi_type *ty)
 {
   unsigned visits_left = MAX_CLASSIFY_VISITS;
 
-  return type_unsupported (ty, &visits_left);
+  return type_unsupported (ty, &visits_left, 0);
 }
 
 /* Perform machine dependent cif processing.  */
