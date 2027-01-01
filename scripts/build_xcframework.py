@@ -29,6 +29,7 @@ ARCH_SOURCES = {
         "src/x86/ffi64_x86_64.c",
         "src/x86/ffiw64_x86_64.c",
         "src/x86/unix64_x86_64.S",
+        "src/x86/win64_x86_64.S",
     ],
 }
 

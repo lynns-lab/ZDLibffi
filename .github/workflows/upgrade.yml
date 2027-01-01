@@ -4,19 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       libffi_version:
-        description: 'libffi version to upgrade to (e.g. 3.8.0)'
+        description: 'libffi version to upgrade to (e.g. 3.8.3)'
         required: true
         type: string
 
 jobs:
   upgrade:
     name: Upgrade to libffi ${{ inputs.libffi_version }}
-    runs-on: macos-latest
+    runs-on: >-
+      ${{ github.repository_id == '1388363849' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'xcode-27' }}
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
@@ -42,14 +44,10 @@ jobs:
         env:
           LIBFFI_VERSION: ${{ inputs.libffi_version }}
         run: |
-          POD_VERSION="0.${LIBFFI_VERSION//./}.0"
           # Fix release tag URL
           sed -i '' "s|releases/tag/v[0-9]*\.[0-9]*\.[0-9]*|releases/tag/v${LIBFFI_VERSION}|g" README.md
-          # Fix SPM version
-          sed -i '' "s|from: \"0\.[0-9]*\.0\"|from: \"${POD_VERSION}\"|g" README.md
           # Fix upgrade example command
           sed -i '' "s|--libffi-version [0-9]*\.[0-9]*\.[0-9]*|--libffi-version ${LIBFFI_VERSION}|g" README.md
-          sed -i '' "s|--pod-version 0\.[0-9]*\.0|--pod-version ${POD_VERSION}|g" README.md
           # Fix version example in options table
           sed -i '' "s|(e.g. \`[0-9]*\.[0-9]*\.[0-9]*\`)|(e.g. \`${LIBFFI_VERSION}\`)|g" README.md
 
@@ -57,7 +55,7 @@ jobs:
         run: swift build
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "feat: upgrade libffi to ${{ inputs.libffi_version }}"

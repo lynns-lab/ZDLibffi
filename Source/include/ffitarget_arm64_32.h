@@ -66,7 +66,7 @@ typedef enum ffi_abi
 
 #ifdef __MACH__
 #define FFI_TRAMPOLINE_SIZE 16
-#define FFI_TRAMPOLINE_CLOSURE_OFFSET 16
+#define FFI_TRAMPOLINE_CLOSURE_OFFSET 8
 #else
 #error "No trampoline table implementation"
 #endif

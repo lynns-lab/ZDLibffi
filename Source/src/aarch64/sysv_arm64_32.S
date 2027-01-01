@@ -614,7 +614,7 @@ CNAME(trampoline_code_table):
 CNAME(ffi_closure_trampoline_table_page):
     .rept PAGE_MAX_SIZE / FFI_TRAMPOLINE_SIZE
     adr x16, -PAGE_MAX_SIZE
-    ldp x17, x16, [x16]
+    ldp PTR_REG(17), PTR_REG(16), [x16]
     br x16
 	nop		/* each entry in the trampoline config page is 2*sizeof(void*) so the trampoline itself cannot be smaller than 16 bytes */
     .endr
@@ -634,6 +634,8 @@ CNAME(ffi_closure_trampoline_table_page):
 CNAME(ffi_go_closure_SYSV_V):
 	cfi_startproc
 	BTI_C
+	SIGN_LR_LINUX_ONLY
+	PAC_CFI_WINDOW_SAVE
 	stp     x29, x30, [sp, #-ffi_closure_SYSV_FS]!
 	cfi_adjust_cfa_offset (ffi_closure_SYSV_FS)
 	cfi_rel_offset (x29, 0)
@@ -729,6 +731,10 @@ CNAME(ffi_go_closure_SYSV):
 #if defined __ELF__ && defined __linux__
 	.section .note.GNU-stack,"",%progbits
 FEATURE_1_AND_MARK(AARCH64_BTI | AARCH64_POINTER_AUTH | AARCH64_GCS)
+#endif
+
+#ifdef __APPLE__
+	.subsections_via_symbols
 #endif
 
 

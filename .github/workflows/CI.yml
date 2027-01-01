@@ -6,41 +6,36 @@ on:
     tags: ['*']
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  lint:
-    name: Pod Lint (${{ matrix.platform }})
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [ios, macos, watchos, tvos, visionos]
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          pod lib lint ZDLibffi.podspec --allow-warnings --platforms=${{ matrix.platform }} --skip-tests
-          pod lib lint ZDLibffi.podspec --allow-warnings --platforms=${{ matrix.platform }} --use-modular-headers --skip-tests
-
   spm:
     name: SPM Build
-    runs-on: macos-latest
+    runs-on: &xcode >-
+      ${{ github.repository_id == '1388363849' && github.repository_owner_id == '350999201' &&
+          'xcode-runnerkit-public' || 'xcode-27' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: swift build
 
   release:
     name: Release XCFramework
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [lint, spm]
-    runs-on: macos-latest
+    needs: spm
+    runs-on: *xcode
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Build XCFramework
@@ -70,7 +65,7 @@ jobs:
           EOF
 
       - name: Create release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           body_path: CHANGELOG.md
           files: ZDLibffi.xcframework.zip
