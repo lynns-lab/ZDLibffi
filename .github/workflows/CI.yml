@@ -123,8 +123,8 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
+          # The tag already pins the build. Changing a draft's target requires a separate API write.
           tag_name: ${{ env.TAG }}
-          target_commitish: ${{ env.TARGET_SHA }}
           body_path: CHANGELOG.md
           fail_on_unmatched_files: true
           files: ZDLibffi.xcframework.zip
